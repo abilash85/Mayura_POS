@@ -2,7 +2,7 @@
 -- Generated from schema.sql and seed_menu.sql. Safe to run on a fresh project.
 
 -- =====================================================================
---  Dip'N'Dive POS — Supabase schema
+--  Mayura POS — Supabase schema
 --  Run this once in Supabase → SQL Editor → New query → Run.
 --  Safe to re-run: it only creates what is missing and replaces functions.
 --  The menu seed (supabase/seed_menu.sql) is a separate file.
@@ -88,35 +88,47 @@ create table if not exists public.items (
   price        numeric(10, 2) not null default 0,
   variants     jsonb,                              -- [{"n":"Steamed","p":60},{"n":"Fried","p":70}]
   diet         char(1) not null default 'n' check (diet in ('v', 'e', 'n')),
-  parcel_extra numeric(10, 2) not null default 0,  -- per unit, added on parcel/delivery
+  delivery_fee numeric(10, 2) not null default 10, -- per unit, added on Parcel and Delivery orders (Paanai 50)
   available    boolean not null default true,
   sort         int not null default 0
 );
 create index if not exists items_category_idx on public.items (category_id);
+-- Older installs called this column parcel_extra.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'items' and column_name = 'parcel_extra')
+     and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'items' and column_name = 'delivery_fee') then
+    alter table public.items rename column parcel_extra to delivery_fee;
+    alter table public.items alter column delivery_fee set default 10;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 --  Shop settings (one row)
 -- ---------------------------------------------------------------------
 create table if not exists public.settings (
-  id         int primary key default 1 check (id = 1),
-  data       jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now()
+  id             int primary key default 1 check (id = 1),
+  data           jsonb not null default '{}'::jsonb,
+  updated_at     timestamptz not null default now(),
+  bills_reset_at timestamptz   -- set when all bills are cleared; kept out of "data" so saving settings can't wipe it
 );
+alter table public.settings add column if not exists bills_reset_at timestamptz;
 
 insert into public.settings (id, data) values (1, jsonb_build_object(
-  'name',            'Dip''N''Dive',
+  'name',            'Mayura',
   'tagline',         'Good Food · Happy Mood',
   'address',         'Hosur',
   'phone',           '9585739949',
   'gstin',           '',
   'footer',          'Thank you! Visit again.',
-  'instagram',       '@dipndivehosur',
-  'parcel_charge',   10,
+  'instagram',       '',
+  'parcel_charge',   0,
   'delivery_charge', 0,
+  'delivery_min',    50,
   'tax_rate',        0,
   'upi_id',          '',
   'country_code',    '91',
-  'keep_days',       90
+  'keep_days',       7
 )) on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------
@@ -146,9 +158,36 @@ create table if not exists public.bills (
   phone      text,
   voided     boolean not null default false,
   created_by uuid default auth.uid(),
+  device_uid text,                                  -- random id of the physical device
   unique (device, seq)
 );
 create index if not exists bills_created_idx on public.bills (created_at desc);
+alter table public.bills add column if not exists device_uid text;
+
+-- If two devices share a counter code and both use the same bill number, the
+-- bill arriving second gets the next free number instead of being rejected,
+-- so a device's upload queue can never get stuck.
+create or replace function public.bills_free_seq() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  reset_at timestamptz;
+begin
+  -- After "clear all bills" (settings.bills_reset_at), older unsent bills are ignored.
+  select s.bills_reset_at into reset_at from settings s where s.id = 1;
+  if reset_at is not null and new.created_at < reset_at then
+    return null;
+  end if;
+  perform pg_advisory_xact_lock(7303, hashtext(new.device));
+  if exists (select 1 from bills where device = new.device and seq = new.seq and id <> new.id) then
+    select coalesce(max(seq), 0) + 1 into new.seq from bills where device = new.device;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.bills_free_seq() from public, anon, authenticated;
+drop trigger if exists bills_free_seq on public.bills;
+create trigger bills_free_seq before insert on public.bills
+  for each row execute function public.bills_free_seq();
 
 -- ---------------------------------------------------------------------
 --  Daily roll-ups (what remains after old bills are pruned)
@@ -181,17 +220,17 @@ create table if not exists public.daily_items (
 );
 
 create or replace function public.arr_add(a numeric[], b numeric[]) returns numeric[]
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select array_agg(coalesce(a[i], 0) + coalesce(b[i], 0) order by i) from generate_series(1, 24) i;
 $$;
 
 create or replace function public.arr_add(a int[], b int[]) returns int[]
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select array_agg(coalesce(a[i], 0) + coalesce(b[i], 0) order by i) from generate_series(1, 24) i;
 $$;
 
 -- ---------------------------------------------------------------------
---  maintain(): fold bills older than keep_days into the daily tables
+--  maintain(): fold bills older than keep_days (default 7) into the daily tables
 --  and delete them. The app calls this at most once a day.
 -- ---------------------------------------------------------------------
 create or replace function public.maintain_core() returns jsonb
@@ -201,8 +240,8 @@ declare
   cutoff    timestamptz;
   removed   int;
 begin
-  select greatest(coalesce((data ->> 'keep_days')::int, 90), 14) into keep_days from settings where id = 1;
-  keep_days := coalesce(keep_days, 90);
+  select greatest(coalesce((data ->> 'keep_days')::int, 7), 7) into keep_days from settings where id = 1;
+  keep_days := coalesce(keep_days, 7);
   cutoff := (((now() at time zone 'Asia/Kolkata')::date - keep_days)::timestamp) at time zone 'Asia/Kolkata';
 
   perform pg_advisory_xact_lock(7302);
@@ -382,19 +421,29 @@ create policy app_users_read on public.app_users for select to authenticated
 
 drop policy if exists categories_read on public.categories;
 create policy categories_read on public.categories for select to authenticated using ((select is_staff()));
+-- One policy per action, so each read is checked once.
 drop policy if exists categories_write on public.categories;
-create policy categories_write on public.categories for all to authenticated
+drop policy if exists categories_insert on public.categories;
+drop policy if exists categories_update on public.categories;
+drop policy if exists categories_delete on public.categories;
+create policy categories_insert on public.categories for insert to authenticated with check ((select is_admin()));
+create policy categories_update on public.categories for update to authenticated
   using ((select is_admin())) with check ((select is_admin()));
+create policy categories_delete on public.categories for delete to authenticated using ((select is_admin()));
 
 drop policy if exists items_read on public.items;
 create policy items_read on public.items for select to authenticated using ((select is_staff()));
 drop policy if exists items_write on public.items;
-create policy items_write on public.items for all to authenticated
-  using ((select is_admin())) with check ((select is_admin()));
--- Cashiers may mark an item sold out / back in stock.
 drop policy if exists items_stock on public.items;
-create policy items_stock on public.items for update to authenticated
+drop policy if exists items_insert on public.items;
+drop policy if exists items_update on public.items;
+drop policy if exists items_delete on public.items;
+create policy items_insert on public.items for insert to authenticated with check ((select is_admin()));
+-- Staff may update rows, but column grants (below) only allow "available"
+-- (sold out / back in stock); full edits go through save_item(), admin only.
+create policy items_update on public.items for update to authenticated
   using ((select is_staff())) with check ((select is_staff()));
+create policy items_delete on public.items for delete to authenticated using ((select is_admin()));
 
 drop policy if exists settings_read on public.settings;
 create policy settings_read on public.settings for select to authenticated using ((select is_staff()));
@@ -434,20 +483,20 @@ begin
       price        = coalesce((p ->> 'price')::numeric, 0),
       variants     = case when jsonb_typeof(p -> 'variants') = 'array' and jsonb_array_length(p -> 'variants') > 0 then p -> 'variants' end,
       diet         = coalesce(p ->> 'diet', 'n'),
-      parcel_extra = coalesce((p ->> 'parcel_extra')::numeric, 0),
+      delivery_fee = coalesce((p ->> 'delivery_fee')::numeric, delivery_fee),
       available    = coalesce((p ->> 'available')::boolean, true),
       sort         = coalesce((p ->> 'sort')::int, 0)
     where id = (p ->> 'id')::int
     returning * into r;
   else
-    insert into items (category_id, name, price, variants, diet, parcel_extra, available, sort)
+    insert into items (category_id, name, price, variants, diet, delivery_fee, available, sort)
     values (
       (p ->> 'category_id')::int,
       p ->> 'name',
       coalesce((p ->> 'price')::numeric, 0),
       case when jsonb_typeof(p -> 'variants') = 'array' and jsonb_array_length(p -> 'variants') > 0 then p -> 'variants' end,
       coalesce(p ->> 'diet', 'n'),
-      coalesce((p ->> 'parcel_extra')::numeric, 0),
+      coalesce((p ->> 'delivery_fee')::numeric, 10),
       coalesce((p ->> 'available')::boolean, true),
       coalesce((p ->> 'sort')::int, 0)
     )
@@ -479,13 +528,21 @@ grant execute on function public.whoami(), public.set_user_role(uuid, text), pub
   public.sales_report(date, date), public.storage_usage(), public.save_item(jsonb),
   public.is_staff(), public.is_admin() to authenticated;
 
--- Optional: run maintenance nightly even if nobody opens the app.
--- Enable pg_cron (Database → Extensions → pg_cron), then run:
---   select cron.schedule('dnd-maintain', '30 21 * * *', 'select public.maintain_core()');
+-- Nightly clean-up at 3:00 AM IST (21:30 UTC), even if nobody opens the app.
+-- Needs the pg_cron extension (Database → Extensions → pg_cron); skipped quietly if it is not available.
+do $cron$
+begin
+  create extension if not exists pg_cron;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'dnd-maintain';
+  perform cron.schedule('dnd-maintain', '30 21 * * *', 'select public.maintain_core()');
+exception when others then
+  raise notice 'pg_cron not available; old bills will be cleaned up when the app opens each day';
+end;
+$cron$;
 revoke execute on function public.maintain_core() from public, anon, authenticated;
 
 
--- Dip'N'Dive menu, transcribed from the printed menu cards.
+-- Mayura menu, transcribed from the printed menu cards.
 -- Run AFTER schema.sql. Running it again resets the menu to these items.
 
 begin;
@@ -508,104 +565,105 @@ insert into public.categories (id, name, sort, addons) overriding system value v
   (13, 'Ice Cream', 13, '[]'::jsonb),
   (14, 'Mojito', 14, '[]'::jsonb);
 
-insert into public.items (category_id, name, price, diet, parcel_extra, variants, sort) values
-  (1, 'No Bun Burger', 200, 'n', 0, null, 1),
-  (1, 'Korean No Bun Burger', 250, 'n', 0, null, 2),
-  (1, 'Rojak Burger', 200, 'n', 0, null, 3),
-  (1, 'Lays Chicken', 150, 'n', 0, null, 4),
-  (1, 'Lays Korean Chicken', 200, 'n', 0, null, 5),
-  (1, '15 pcs + Lime Mojito', 499, 'n', 0, null, 6),
-  (1, 'Rose Milk Bun', 70, 'v', 0, null, 7),
-  (1, 'Elaneer Payasam', 100, 'v', 0, null, 8),
+-- delivery_fee: charged per unit on Parcel and Delivery orders (₹10; Paanai Chicken ₹50).
+insert into public.items (category_id, name, price, diet, delivery_fee, variants, sort) values
+  (1, 'No Bun Burger', 200, 'n', 10, null, 1),
+  (1, 'Korean No Bun Burger', 250, 'n', 10, null, 2),
+  (1, 'Rojak Burger', 200, 'n', 10, null, 3),
+  (1, 'Lays Chicken', 150, 'n', 10, null, 4),
+  (1, 'Lays Korean Chicken', 200, 'n', 10, null, 5),
+  (1, '15 pcs + Lime Mojito', 499, 'n', 10, null, 6),
+  (1, 'Rose Milk Bun', 70, 'v', 10, null, 7),
+  (1, 'Elaneer Payasam', 100, 'v', 10, null, 8),
   (2, 'Fried Chicken Paanai', 200, 'n', 50, null, 1),
   (2, 'Lays Chicken Paanai', 250, 'n', 50, null, 2),
   (2, 'Fries Chicken Paanai', 250, 'n', 50, null, 3),
   (2, 'Korean Chicken Paanai', 300, 'n', 50, null, 4),
-  (3, 'Tandoori BBQ', 150, 'n', 0, '[{"n":"Quarter","p":150},{"n":"Half","p":280},{"n":"Full","p":530}]'::jsonb, 1),
-  (3, 'Kerala Green Pepper BBQ', 150, 'n', 0, '[{"n":"Quarter","p":150},{"n":"Half","p":280},{"n":"Full","p":530}]'::jsonb, 2),
-  (3, 'BBQ Leg Piece 1 pc', 80, 'n', 0, null, 3),
-  (3, 'BBQ Boneless Chest 2 pcs', 100, 'n', 0, null, 4),
-  (3, 'BBQ Chicken 3 pcs', 100, 'n', 0, null, 5),
-  (3, 'BBQ Lollipop 3 pcs', 100, 'n', 0, null, 6),
-  (3, 'BBQ Wings 3 pcs', 100, 'n', 0, null, 7),
-  (3, 'BBQ Chicken 5 pcs', 180, 'n', 0, null, 8),
-  (3, 'BBQ Chicken 10 pcs', 300, 'n', 0, null, 9),
-  (4, 'Leg Piece 1 pc', 80, 'n', 0, null, 1),
-  (4, 'Boneless Popcorn', 100, 'n', 0, null, 2),
-  (4, 'Boneless Strips 3 pcs', 100, 'n', 0, null, 3),
-  (4, 'Boneless Chest 1 pc', 100, 'n', 0, null, 4),
-  (4, 'Lollipop 3 pcs', 120, 'n', 0, null, 5),
-  (4, 'Wings 3 pcs', 120, 'n', 0, null, 6),
-  (4, 'Fried Chicken 3 pcs', 120, 'n', 0, null, 7),
-  (4, 'Fried Chicken 5 pcs', 190, 'n', 0, null, 8),
-  (4, 'Fried Chicken 10 pcs', 350, 'n', 0, null, 9),
-  (5, 'Korean Boneless Popcorn', 150, 'n', 0, null, 1),
-  (5, 'Korean Boneless Strips', 150, 'n', 0, null, 2),
-  (5, 'Korean Boneless Chest 1 pc', 150, 'n', 0, null, 3),
-  (5, 'Korean Fried Chicken 3 pcs', 160, 'n', 0, null, 4),
-  (5, 'Korean Fried Chicken 5 pcs', 250, 'n', 0, null, 5),
-  (5, 'Korean Fried Chicken 10 pcs', 400, 'n', 0, null, 6),
-  (6, 'Paneer Burger', 100, 'v', 0, null, 1),
-  (6, 'Double Egg Burger', 100, 'e', 0, null, 2),
-  (6, 'Chicken Burger', 110, 'n', 0, null, 3),
-  (6, 'Egg + Chicken Burger', 120, 'n', 0, null, 4),
-  (6, 'Tandoori Chicken Burger', 130, 'n', 0, null, 5),
-  (6, 'Korean Chicken Burger', 150, 'n', 0, null, 6),
-  (6, 'Double Layer Chicken Burger', 170, 'n', 0, null, 7),
-  (7, 'Egg Roll', 80, 'e', 0, null, 1),
-  (7, 'Double Egg Roll', 100, 'e', 0, null, 2),
-  (7, 'Paneer Roll', 100, 'v', 0, null, 3),
-  (7, 'Chicken Roll', 110, 'n', 0, null, 4),
-  (7, 'Egg + Chicken Roll', 120, 'n', 0, null, 5),
-  (7, 'Tandoori Roll', 130, 'n', 0, null, 6),
-  (7, 'Double Egg + Chicken Roll', 140, 'n', 0, null, 7),
-  (7, 'Korean Chicken Roll', 150, 'n', 0, null, 8),
-  (7, 'Egg + Korean Chicken Roll', 160, 'n', 0, null, 9),
-  (7, 'Double Egg + Korean Chicken Roll', 170, 'n', 0, null, 10),
-  (8, 'Paneer Sandwich', 100, 'v', 0, null, 1),
-  (8, 'Double Egg Sandwich', 100, 'e', 0, null, 2),
-  (8, 'Chicken Sandwich', 110, 'n', 0, null, 3),
-  (8, 'Egg + Chicken Sandwich', 120, 'n', 0, null, 4),
-  (8, 'Tandoori Chicken Sandwich', 130, 'n', 0, null, 5),
-  (8, 'Korean Chicken Sandwich', 150, 'n', 0, null, 6),
-  (9, 'Salted Fries', 50, 'v', 0, null, 1),
-  (9, 'Peri Peri Fries', 70, 'v', 0, null, 2),
-  (9, 'Cheesy Fries', 90, 'v', 0, null, 3),
-  (9, 'Tandoori Fries', 100, 'v', 0, null, 4),
-  (9, 'Korean Peri Peri Fries', 120, 'v', 0, null, 5),
-  (9, 'Chicken Loaded Fries', 170, 'n', 0, null, 6),
-  (9, 'Cheese ''N'' Chicken Loaded Fries', 180, 'n', 0, null, 7),
-  (9, 'Tandoori ''N'' Chicken Loaded Fries', 190, 'n', 0, null, 8),
-  (9, 'Lays Chicken Loaded Fries', 200, 'n', 0, null, 9),
-  (9, 'Lays Korean Chicken Loaded Fries', 250, 'n', 0, null, 10),
-  (10, 'Veg Momos', 60, 'v', 0, '[{"n":"Steamed","p":60},{"n":"Fried","p":70}]'::jsonb, 1),
-  (10, 'Paneer Momos', 70, 'v', 0, '[{"n":"Steamed","p":70},{"n":"Fried","p":80}]'::jsonb, 2),
-  (10, 'Cheese Momos', 80, 'v', 0, '[{"n":"Steamed","p":80},{"n":"Fried","p":90}]'::jsonb, 3),
-  (10, 'Chicken Momos', 90, 'n', 0, '[{"n":"Steamed","p":90},{"n":"Fried","p":100}]'::jsonb, 4),
-  (10, 'Korean Chicken Momos', 140, 'n', 0, '[{"n":"Steamed","p":140},{"n":"Fried","p":150}]'::jsonb, 5),
-  (11, 'Double Egg Bread Omelette', 60, 'e', 0, null, 1),
-  (11, 'Double Egg Chicken Bread Omelette', 100, 'n', 0, null, 2),
-  (11, 'Korean Chicken Bread Omelette', 150, 'n', 0, null, 3),
-  (12, 'Lassi', 50, 'v', 0, null, 1),
-  (12, 'Vanilla Milkshake', 60, 'v', 0, null, 2),
-  (12, 'Rose Milk Milkshake', 60, 'v', 0, null, 3),
-  (12, 'Strawberry Milkshake', 70, 'v', 0, null, 4),
-  (12, 'Mango Milkshake', 70, 'v', 0, null, 5),
-  (12, 'Chocolate Milkshake', 70, 'v', 0, null, 6),
-  (12, 'Blackcurrant Milkshake', 70, 'v', 0, null, 7),
-  (12, 'Butterscotch Milkshake', 80, 'v', 0, null, 8),
-  (12, 'Tender Coconut Milkshake', 90, 'v', 0, null, 9),
-  (13, 'Vanilla Ice Cream', 50, 'v', 0, null, 1),
-  (13, 'Chocolate Ice Cream', 60, 'v', 0, null, 2),
-  (13, 'Butterscotch Ice Cream', 60, 'v', 0, null, 3),
-  (13, 'Mango Ice Cream', 60, 'v', 0, null, 4),
-  (13, 'Tender Coconut Ice Cream', 80, 'v', 0, null, 5),
-  (14, 'Soda', 40, 'v', 0, null, 1),
-  (14, 'Lime Mojito', 50, 'v', 0, null, 2),
-  (14, 'Green Chilli Mojito', 60, 'v', 0, null, 3),
-  (14, 'Green Apple Mojito', 70, 'v', 0, null, 4),
-  (14, 'Strawberry Mojito', 70, 'v', 0, null, 5),
-  (14, 'Blue Curacao Mojito', 70, 'v', 0, null, 6);
+  (3, 'Tandoori BBQ', 150, 'n', 10, '[{"n":"Quarter","p":150},{"n":"Half","p":280},{"n":"Full","p":530}]'::jsonb, 1),
+  (3, 'Kerala Green Pepper BBQ', 150, 'n', 10, '[{"n":"Quarter","p":150},{"n":"Half","p":280},{"n":"Full","p":530}]'::jsonb, 2),
+  (3, 'BBQ Leg Piece 1 pc', 80, 'n', 10, null, 3),
+  (3, 'BBQ Boneless Chest 2 pcs', 100, 'n', 10, null, 4),
+  (3, 'BBQ Chicken 3 pcs', 100, 'n', 10, null, 5),
+  (3, 'BBQ Lollipop 3 pcs', 100, 'n', 10, null, 6),
+  (3, 'BBQ Wings 3 pcs', 100, 'n', 10, null, 7),
+  (3, 'BBQ Chicken 5 pcs', 180, 'n', 10, null, 8),
+  (3, 'BBQ Chicken 10 pcs', 300, 'n', 10, null, 9),
+  (4, 'Leg Piece 1 pc', 80, 'n', 10, null, 1),
+  (4, 'Boneless Popcorn', 100, 'n', 10, null, 2),
+  (4, 'Boneless Strips 3 pcs', 100, 'n', 10, null, 3),
+  (4, 'Boneless Chest 1 pc', 100, 'n', 10, null, 4),
+  (4, 'Lollipop 3 pcs', 120, 'n', 10, null, 5),
+  (4, 'Wings 3 pcs', 120, 'n', 10, null, 6),
+  (4, 'Fried Chicken 3 pcs', 120, 'n', 10, null, 7),
+  (4, 'Fried Chicken 5 pcs', 190, 'n', 10, null, 8),
+  (4, 'Fried Chicken 10 pcs', 350, 'n', 10, null, 9),
+  (5, 'Korean Boneless Popcorn', 150, 'n', 10, null, 1),
+  (5, 'Korean Boneless Strips', 150, 'n', 10, null, 2),
+  (5, 'Korean Boneless Chest 1 pc', 150, 'n', 10, null, 3),
+  (5, 'Korean Fried Chicken 3 pcs', 160, 'n', 10, null, 4),
+  (5, 'Korean Fried Chicken 5 pcs', 250, 'n', 10, null, 5),
+  (5, 'Korean Fried Chicken 10 pcs', 400, 'n', 10, null, 6),
+  (6, 'Paneer Burger', 100, 'v', 10, null, 1),
+  (6, 'Double Egg Burger', 100, 'e', 10, null, 2),
+  (6, 'Chicken Burger', 110, 'n', 10, null, 3),
+  (6, 'Egg + Chicken Burger', 120, 'n', 10, null, 4),
+  (6, 'Tandoori Chicken Burger', 130, 'n', 10, null, 5),
+  (6, 'Korean Chicken Burger', 150, 'n', 10, null, 6),
+  (6, 'Double Layer Chicken Burger', 170, 'n', 10, null, 7),
+  (7, 'Egg Roll', 80, 'e', 10, null, 1),
+  (7, 'Double Egg Roll', 100, 'e', 10, null, 2),
+  (7, 'Paneer Roll', 100, 'v', 10, null, 3),
+  (7, 'Chicken Roll', 110, 'n', 10, null, 4),
+  (7, 'Egg + Chicken Roll', 120, 'n', 10, null, 5),
+  (7, 'Tandoori Roll', 130, 'n', 10, null, 6),
+  (7, 'Double Egg + Chicken Roll', 140, 'n', 10, null, 7),
+  (7, 'Korean Chicken Roll', 150, 'n', 10, null, 8),
+  (7, 'Egg + Korean Chicken Roll', 160, 'n', 10, null, 9),
+  (7, 'Double Egg + Korean Chicken Roll', 170, 'n', 10, null, 10),
+  (8, 'Paneer Sandwich', 100, 'v', 10, null, 1),
+  (8, 'Double Egg Sandwich', 100, 'e', 10, null, 2),
+  (8, 'Chicken Sandwich', 110, 'n', 10, null, 3),
+  (8, 'Egg + Chicken Sandwich', 120, 'n', 10, null, 4),
+  (8, 'Tandoori Chicken Sandwich', 130, 'n', 10, null, 5),
+  (8, 'Korean Chicken Sandwich', 150, 'n', 10, null, 6),
+  (9, 'Salted Fries', 50, 'v', 10, null, 1),
+  (9, 'Peri Peri Fries', 70, 'v', 10, null, 2),
+  (9, 'Cheesy Fries', 90, 'v', 10, null, 3),
+  (9, 'Tandoori Fries', 100, 'v', 10, null, 4),
+  (9, 'Korean Peri Peri Fries', 120, 'v', 10, null, 5),
+  (9, 'Chicken Loaded Fries', 170, 'n', 10, null, 6),
+  (9, 'Cheese ''N'' Chicken Loaded Fries', 180, 'n', 10, null, 7),
+  (9, 'Tandoori ''N'' Chicken Loaded Fries', 190, 'n', 10, null, 8),
+  (9, 'Lays Chicken Loaded Fries', 200, 'n', 10, null, 9),
+  (9, 'Lays Korean Chicken Loaded Fries', 250, 'n', 10, null, 10),
+  (10, 'Veg Momos', 60, 'v', 10, '[{"n":"Steamed","p":60},{"n":"Fried","p":70}]'::jsonb, 1),
+  (10, 'Paneer Momos', 70, 'v', 10, '[{"n":"Steamed","p":70},{"n":"Fried","p":80}]'::jsonb, 2),
+  (10, 'Cheese Momos', 80, 'v', 10, '[{"n":"Steamed","p":80},{"n":"Fried","p":90}]'::jsonb, 3),
+  (10, 'Chicken Momos', 90, 'n', 10, '[{"n":"Steamed","p":90},{"n":"Fried","p":100}]'::jsonb, 4),
+  (10, 'Korean Chicken Momos', 140, 'n', 10, '[{"n":"Steamed","p":140},{"n":"Fried","p":150}]'::jsonb, 5),
+  (11, 'Double Egg Bread Omelette', 60, 'e', 10, null, 1),
+  (11, 'Double Egg Chicken Bread Omelette', 100, 'n', 10, null, 2),
+  (11, 'Korean Chicken Bread Omelette', 150, 'n', 10, null, 3),
+  (12, 'Lassi', 50, 'v', 10, null, 1),
+  (12, 'Vanilla Milkshake', 60, 'v', 10, null, 2),
+  (12, 'Rose Milk Milkshake', 60, 'v', 10, null, 3),
+  (12, 'Strawberry Milkshake', 70, 'v', 10, null, 4),
+  (12, 'Mango Milkshake', 70, 'v', 10, null, 5),
+  (12, 'Chocolate Milkshake', 70, 'v', 10, null, 6),
+  (12, 'Blackcurrant Milkshake', 70, 'v', 10, null, 7),
+  (12, 'Butterscotch Milkshake', 80, 'v', 10, null, 8),
+  (12, 'Tender Coconut Milkshake', 90, 'v', 10, null, 9),
+  (13, 'Vanilla Ice Cream', 50, 'v', 10, null, 1),
+  (13, 'Chocolate Ice Cream', 60, 'v', 10, null, 2),
+  (13, 'Butterscotch Ice Cream', 60, 'v', 10, null, 3),
+  (13, 'Mango Ice Cream', 60, 'v', 10, null, 4),
+  (13, 'Tender Coconut Ice Cream', 80, 'v', 10, null, 5),
+  (14, 'Soda', 40, 'v', 10, null, 1),
+  (14, 'Lime Mojito', 50, 'v', 10, null, 2),
+  (14, 'Green Chilli Mojito', 60, 'v', 10, null, 3),
+  (14, 'Green Apple Mojito', 70, 'v', 10, null, 4),
+  (14, 'Strawberry Mojito', 70, 'v', 10, null, 5),
+  (14, 'Blue Curacao Mojito', 70, 'v', 10, null, 6);
 
 select setval(pg_get_serial_sequence('public.categories', 'id'), (select max(id) from public.categories));
 select setval(pg_get_serial_sequence('public.items', 'id'), (select max(id) from public.items));

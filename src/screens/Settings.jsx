@@ -2,7 +2,6 @@ import { useEffect, useState } from 'preact/hooks';
 import { app, isAdmin, setDevice, saveSettings, toast } from '../lib/app.js';
 import { useStore } from '../lib/store.js';
 import { rest, rpc, signOut, errorText } from '../lib/api.js';
-import { syncCounters, pendingCount } from '../lib/bills.js';
 import { save } from '../lib/local.js';
 import { testPrint } from '../lib/print.js';
 import { bytes, date } from '../lib/format.js';
@@ -42,39 +41,9 @@ function Section({ title, desc, children }) {
 
 function DeviceSettings() {
   const device = useStore(app, (s) => s.device);
-  const [code, setCode] = useState(device.code);
-
-  const applyCode = async () => {
-    const c = code.trim().toUpperCase();
-    if (!/^[A-Z0-9]{1,3}$/.test(c)) {
-      toast('Use 1–3 letters or digits, e.g. A or B2', 'error');
-      setCode(device.code);
-      return;
-    }
-    if (c === device.code) return;
-    if (pendingCount()) {
-      toast('Wait until all bills have uploaded before changing the code', 'error');
-      setCode(device.code);
-      return;
-    }
-    setDevice({ code: c });
-    setCode(c);
-    try {
-      await syncCounters();
-      toast(`Bills on this device will now be numbered ${c}-…`);
-    } catch {
-      toast(`Saved. Numbering continues once online.`);
-    }
-  };
 
   return (
-    <Section title="This device" desc="Printer and numbering for the counter you're holding.">
-      <Field
-        label="Counter code"
-        hint="Bill numbers start with this (A-1042). Give each phone, tablet or laptop its own code so numbers never clash."
-      >
-        <input class="w-sm" value={code} maxLength={3} onInput={(e) => setCode(e.currentTarget.value.toUpperCase())} onBlur={applyCode} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
-      </Field>
+    <Section title="This device" desc="Printer and screen for the phone or laptop you're holding.">
       <Field label="Printer">
         <Segmented
           value={device.printer}
@@ -90,13 +59,6 @@ function DeviceSettings() {
       <Field label="Paper width">
         <Segmented value={device.paper} onChange={(paper) => setDevice({ paper })} options={[['58', '58 mm (2 inch)'], ['80', '80 mm (3 inch)']]} />
       </Field>
-      <div class="set-toggle">
-        <div>
-          <strong>Print kitchen ticket with every bill</strong>
-          <p class="muted">Adds a price-free ticket with the token number for the kitchen.</p>
-        </div>
-        <Toggle checked={device.kotWithBill} onChange={(kotWithBill) => setDevice({ kotWithBill })} label="Kitchen ticket with bill" />
-      </div>
       <Field label="Screen">
         <Segmented value={device.theme} onChange={(theme) => setDevice({ theme })} options={[['dark', 'Dark'], ['light', 'Light (bright places)']]} />
       </Field>
@@ -136,8 +98,9 @@ function ShopSettings() {
         ...f,
         parcel_charge: Number(f.parcel_charge) || 0,
         delivery_charge: Number(f.delivery_charge) || 0,
+        delivery_min: Math.max(0, Number(f.delivery_min) || 0),
         tax_rate: Number(f.tax_rate) || 0,
-        keep_days: Math.max(14, parseInt(f.keep_days, 10) || 90),
+        keep_days: Math.max(7, parseInt(f.keep_days, 10) || 7),
         country_code: String(f.country_code || '91').replace(/\D/g, '') || '91',
       });
       toast('Shop settings saved');
@@ -161,10 +124,13 @@ function ShopSettings() {
       </Section>
       <Section title="Charges & payments" desc="Applied automatically on the billing screen.">
         <div class="form-grid">
-          <Field label="Parcel charge per order (₹)" hint="Added to Parcel and Delivery orders.">
+          <Field label="Extra per parcel order (₹)" hint="Parcel and Delivery orders already add each item's own charge (₹10, Paanai ₹50; set per item under Menu). This is an optional fixed amount on top. Usually 0.">
             <input inputMode="decimal" value={f.parcel_charge} onInput={setNum('parcel_charge')} />
           </Field>
-          <Field label="Delivery charge (₹)" hint="Extra on Delivery orders.">
+          <Field label="Minimum delivery charge (₹)" hint="Delivery orders are charged at least this much in total, even if the per-item charges add up to less. 0 for no minimum.">
+            <input inputMode="decimal" value={f.delivery_min ?? 50} onInput={setNum('delivery_min')} />
+          </Field>
+          <Field label="Extra per delivery order (₹)" hint="Optional fixed amount on top of the per-item charges. Usually 0.">
             <input inputMode="decimal" value={f.delivery_charge} onInput={setNum('delivery_charge')} />
           </Field>
           <Field label="Tax %" hint="0 hides tax. Added on top of item prices.">
@@ -176,7 +142,7 @@ function ShopSettings() {
           <Field label="WhatsApp country code">
             <input inputMode="numeric" value={f.country_code} onInput={setNum('country_code')} />
           </Field>
-          <Field label="Keep itemised bills for (days)" hint="Older bills are folded into daily totals to save space. Reports keep working.">
+          <Field label="Auto-delete bills after (days)" hint="Minimum 7. Only the individual bills are deleted. Sales numbers (daily, monthly, yearly, items sold, payments) are kept forever in Reports.">
             <input inputMode="numeric" value={f.keep_days} onInput={setNum('keep_days')} />
           </Field>
         </div>

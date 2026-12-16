@@ -3,26 +3,26 @@ import { load, save } from './local.js';
 import { rest, rpc, getSession, onSession, ApiError } from './api.js';
 
 export const DEFAULT_SETTINGS = {
-  name: "Dip'N'Dive",
+  name: "Mayura",
   tagline: 'Good Food · Happy Mood',
   address: 'Hosur',
   phone: '9585739949',
   gstin: '',
   footer: 'Thank you! Visit again.',
-  instagram: '@dipndivehosur',
-  parcel_charge: 10,
+  instagram: '',
+  parcel_charge: 0,
   delivery_charge: 0,
+  delivery_min: 50, // minimum delivery charge per Delivery order
   tax_rate: 0,
   upi_id: '',
   country_code: '91',
-  keep_days: 90,
+  keep_days: 7,
 };
 
 export const DEFAULT_DEVICE = {
   code: 'A', // bill number prefix, unique per device
   paper: '58', // 58 | 80 mm
   printer: 'browser', // browser | rawbt
-  kotWithBill: false, // print a kitchen ticket after the bill
   theme: 'dark',
 };
 
@@ -52,10 +52,6 @@ onSession((session) => {
 window.addEventListener('online', () => app.set({ online: true }));
 window.addEventListener('offline', () => app.set({ online: false }));
 window.addEventListener('hashchange', () => app.set({ route: location.hash.slice(2) || 'pos' }));
-
-export const go = (route) => {
-  location.hash = `/${route}`;
-};
 
 export const isAdmin = () => app.get().user?.role === 'admin';
 
@@ -93,24 +89,34 @@ export async function loadMenu() {
   ]);
   for (const it of items) {
     it.price = Number(it.price);
-    it.parcel_extra = Number(it.parcel_extra);
+    it.delivery_fee = it.delivery_fee == null ? 10 : Number(it.delivery_fee);
   }
   save('dnd.menu', { categories, items });
   app.set({ categories, items });
 }
 
+// bills_reset_at lives in its own column (set when all bills are cleared), so
+// saving shop settings can never wipe it.
 export async function loadSettings() {
-  const rows = await rest('settings?select=data&id=eq.1');
-  const settings = { ...DEFAULT_SETTINGS, ...(rows?.[0]?.data || {}) };
+  const rows = await rest('settings?select=data,bills_reset_at&id=eq.1');
+  const row = rows?.[0] || {};
+  const settings = { ...DEFAULT_SETTINGS, ...(row.data || {}), bills_reset_at: row.bills_reset_at || null };
   save('dnd.settings', settings);
   app.set({ settings });
 }
 
 export async function saveSettings(patch) {
-  const data = { ...app.get().settings, ...patch };
+  // Merge into the latest copy on the server, so fields this screen does not
+  // know about (or another admin just changed) are kept.
+  const rows = await rest('settings?select=data,bills_reset_at&id=eq.1');
+  const row = rows?.[0] || {};
+  const { bills_reset_at: _ignored, ...changes } = patch;
+  const data = { ...(row.data || {}), ...changes };
+  delete data.bills_reset_at;
   await rest('settings?id=eq.1', { method: 'PATCH', body: { data, updated_at: new Date().toISOString() } });
-  save('dnd.settings', data);
-  app.set({ settings: data });
+  const settings = { ...DEFAULT_SETTINGS, ...data, bills_reset_at: row.bills_reset_at || null };
+  save('dnd.settings', settings);
+  app.set({ settings });
 }
 
 /** Refresh everything quietly; billing keeps working from cache if this fails. */

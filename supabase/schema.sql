@@ -1,5 +1,5 @@
 -- =====================================================================
---  Dip'N'Dive POS — Supabase schema
+--  Mayura POS — Supabase schema
 --  Run this once in Supabase → SQL Editor → New query → Run.
 --  Safe to re-run: it only creates what is missing and replaces functions.
 --  The menu seed (supabase/seed_menu.sql) is a separate file.
@@ -85,35 +85,47 @@ create table if not exists public.items (
   price        numeric(10, 2) not null default 0,
   variants     jsonb,                              -- [{"n":"Steamed","p":60},{"n":"Fried","p":70}]
   diet         char(1) not null default 'n' check (diet in ('v', 'e', 'n')),
-  parcel_extra numeric(10, 2) not null default 0,  -- per unit, added on parcel/delivery
+  delivery_fee numeric(10, 2) not null default 10, -- per unit, added on Parcel and Delivery orders (Paanai 50)
   available    boolean not null default true,
   sort         int not null default 0
 );
 create index if not exists items_category_idx on public.items (category_id);
+-- Older installs called this column parcel_extra.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'items' and column_name = 'parcel_extra')
+     and not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'items' and column_name = 'delivery_fee') then
+    alter table public.items rename column parcel_extra to delivery_fee;
+    alter table public.items alter column delivery_fee set default 10;
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 --  Shop settings (one row)
 -- ---------------------------------------------------------------------
 create table if not exists public.settings (
-  id         int primary key default 1 check (id = 1),
-  data       jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now()
+  id             int primary key default 1 check (id = 1),
+  data           jsonb not null default '{}'::jsonb,
+  updated_at     timestamptz not null default now(),
+  bills_reset_at timestamptz   -- set when all bills are cleared; kept out of "data" so saving settings can't wipe it
 );
+alter table public.settings add column if not exists bills_reset_at timestamptz;
 
 insert into public.settings (id, data) values (1, jsonb_build_object(
-  'name',            'Dip''N''Dive',
+  'name',            'Mayura',
   'tagline',         'Good Food · Happy Mood',
   'address',         'Hosur',
   'phone',           '9585739949',
   'gstin',           '',
   'footer',          'Thank you! Visit again.',
-  'instagram',       '@dipndivehosur',
-  'parcel_charge',   10,
+  'instagram',       '',
+  'parcel_charge',   0,
   'delivery_charge', 0,
+  'delivery_min',    50,
   'tax_rate',        0,
   'upi_id',          '',
   'country_code',    '91',
-  'keep_days',       90
+  'keep_days',       7
 )) on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------
@@ -143,9 +155,36 @@ create table if not exists public.bills (
   phone      text,
   voided     boolean not null default false,
   created_by uuid default auth.uid(),
+  device_uid text,                                  -- random id of the physical device
   unique (device, seq)
 );
 create index if not exists bills_created_idx on public.bills (created_at desc);
+alter table public.bills add column if not exists device_uid text;
+
+-- If two devices share a counter code and both use the same bill number, the
+-- bill arriving second gets the next free number instead of being rejected,
+-- so a device's upload queue can never get stuck.
+create or replace function public.bills_free_seq() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  reset_at timestamptz;
+begin
+  -- After "clear all bills" (settings.bills_reset_at), older unsent bills are ignored.
+  select s.bills_reset_at into reset_at from settings s where s.id = 1;
+  if reset_at is not null and new.created_at < reset_at then
+    return null;
+  end if;
+  perform pg_advisory_xact_lock(7303, hashtext(new.device));
+  if exists (select 1 from bills where device = new.device and seq = new.seq and id <> new.id) then
+    select coalesce(max(seq), 0) + 1 into new.seq from bills where device = new.device;
+  end if;
+  return new;
+end;
+$$;
+revoke execute on function public.bills_free_seq() from public, anon, authenticated;
+drop trigger if exists bills_free_seq on public.bills;
+create trigger bills_free_seq before insert on public.bills
+  for each row execute function public.bills_free_seq();
 
 -- ---------------------------------------------------------------------
 --  Daily roll-ups (what remains after old bills are pruned)
@@ -178,17 +217,17 @@ create table if not exists public.daily_items (
 );
 
 create or replace function public.arr_add(a numeric[], b numeric[]) returns numeric[]
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select array_agg(coalesce(a[i], 0) + coalesce(b[i], 0) order by i) from generate_series(1, 24) i;
 $$;
 
 create or replace function public.arr_add(a int[], b int[]) returns int[]
-language sql immutable as $$
+language sql immutable set search_path = public as $$
   select array_agg(coalesce(a[i], 0) + coalesce(b[i], 0) order by i) from generate_series(1, 24) i;
 $$;
 
 -- ---------------------------------------------------------------------
---  maintain(): fold bills older than keep_days into the daily tables
+--  maintain(): fold bills older than keep_days (default 7) into the daily tables
 --  and delete them. The app calls this at most once a day.
 -- ---------------------------------------------------------------------
 create or replace function public.maintain_core() returns jsonb
@@ -198,8 +237,8 @@ declare
   cutoff    timestamptz;
   removed   int;
 begin
-  select greatest(coalesce((data ->> 'keep_days')::int, 90), 14) into keep_days from settings where id = 1;
-  keep_days := coalesce(keep_days, 90);
+  select greatest(coalesce((data ->> 'keep_days')::int, 7), 7) into keep_days from settings where id = 1;
+  keep_days := coalesce(keep_days, 7);
   cutoff := (((now() at time zone 'Asia/Kolkata')::date - keep_days)::timestamp) at time zone 'Asia/Kolkata';
 
   perform pg_advisory_xact_lock(7302);
@@ -379,19 +418,29 @@ create policy app_users_read on public.app_users for select to authenticated
 
 drop policy if exists categories_read on public.categories;
 create policy categories_read on public.categories for select to authenticated using ((select is_staff()));
+-- One policy per action, so each read is checked once.
 drop policy if exists categories_write on public.categories;
-create policy categories_write on public.categories for all to authenticated
+drop policy if exists categories_insert on public.categories;
+drop policy if exists categories_update on public.categories;
+drop policy if exists categories_delete on public.categories;
+create policy categories_insert on public.categories for insert to authenticated with check ((select is_admin()));
+create policy categories_update on public.categories for update to authenticated
   using ((select is_admin())) with check ((select is_admin()));
+create policy categories_delete on public.categories for delete to authenticated using ((select is_admin()));
 
 drop policy if exists items_read on public.items;
 create policy items_read on public.items for select to authenticated using ((select is_staff()));
 drop policy if exists items_write on public.items;
-create policy items_write on public.items for all to authenticated
-  using ((select is_admin())) with check ((select is_admin()));
--- Cashiers may mark an item sold out / back in stock.
 drop policy if exists items_stock on public.items;
-create policy items_stock on public.items for update to authenticated
+drop policy if exists items_insert on public.items;
+drop policy if exists items_update on public.items;
+drop policy if exists items_delete on public.items;
+create policy items_insert on public.items for insert to authenticated with check ((select is_admin()));
+-- Staff may update rows, but column grants (below) only allow "available"
+-- (sold out / back in stock); full edits go through save_item(), admin only.
+create policy items_update on public.items for update to authenticated
   using ((select is_staff())) with check ((select is_staff()));
+create policy items_delete on public.items for delete to authenticated using ((select is_admin()));
 
 drop policy if exists settings_read on public.settings;
 create policy settings_read on public.settings for select to authenticated using ((select is_staff()));
@@ -431,20 +480,20 @@ begin
       price        = coalesce((p ->> 'price')::numeric, 0),
       variants     = case when jsonb_typeof(p -> 'variants') = 'array' and jsonb_array_length(p -> 'variants') > 0 then p -> 'variants' end,
       diet         = coalesce(p ->> 'diet', 'n'),
-      parcel_extra = coalesce((p ->> 'parcel_extra')::numeric, 0),
+      delivery_fee = coalesce((p ->> 'delivery_fee')::numeric, delivery_fee),
       available    = coalesce((p ->> 'available')::boolean, true),
       sort         = coalesce((p ->> 'sort')::int, 0)
     where id = (p ->> 'id')::int
     returning * into r;
   else
-    insert into items (category_id, name, price, variants, diet, parcel_extra, available, sort)
+    insert into items (category_id, name, price, variants, diet, delivery_fee, available, sort)
     values (
       (p ->> 'category_id')::int,
       p ->> 'name',
       coalesce((p ->> 'price')::numeric, 0),
       case when jsonb_typeof(p -> 'variants') = 'array' and jsonb_array_length(p -> 'variants') > 0 then p -> 'variants' end,
       coalesce(p ->> 'diet', 'n'),
-      coalesce((p ->> 'parcel_extra')::numeric, 0),
+      coalesce((p ->> 'delivery_fee')::numeric, 10),
       coalesce((p ->> 'available')::boolean, true),
       coalesce((p ->> 'sort')::int, 0)
     )
@@ -476,7 +525,15 @@ grant execute on function public.whoami(), public.set_user_role(uuid, text), pub
   public.sales_report(date, date), public.storage_usage(), public.save_item(jsonb),
   public.is_staff(), public.is_admin() to authenticated;
 
--- Optional: run maintenance nightly even if nobody opens the app.
--- Enable pg_cron (Database → Extensions → pg_cron), then run:
---   select cron.schedule('dnd-maintain', '30 21 * * *', 'select public.maintain_core()');
+-- Nightly clean-up at 3:00 AM IST (21:30 UTC), even if nobody opens the app.
+-- Needs the pg_cron extension (Database → Extensions → pg_cron); skipped quietly if it is not available.
+do $cron$
+begin
+  create extension if not exists pg_cron;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'dnd-maintain';
+  perform cron.schedule('dnd-maintain', '30 21 * * *', 'select public.maintain_core()');
+exception when others then
+  raise notice 'pg_cron not available; old bills will be cleaned up when the app opens each day';
+end;
+$cron$;
 revoke execute on function public.maintain_core() from public, anon, authenticated;

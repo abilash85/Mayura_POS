@@ -42,7 +42,7 @@ export function addItem(item, variant) {
         base: variant ? num(variant.p) : num(item.price),
         addons: [], // [{ n, p }]
         q: 1,
-        pe: num(item.parcel_extra),
+        df: deliveryFee(item), // charge per unit on Parcel and Delivery orders
       },
     ],
   });
@@ -75,6 +75,10 @@ export const setOrderType = (type) => cart.set({ type });
 export const setDiscount = (discount) => cart.set({ discount });
 export const clearCart = () => cart.set({ ...empty(), last: null });
 
+/** Delivery charge for one unit of an item: ₹10 unless the item says otherwise. */
+export const deliveryFee = (item) => (item?.delivery_fee == null || item.delivery_fee === '' ? 10 : num(item.delivery_fee));
+export const lineFee = (l) => (l.df == null ? 10 : num(l.df));
+
 export const lineName = (l) => (l.variant ? `${l.name} (${l.variant})` : l.name);
 export const unitPrice = (l) => l.base + l.addons.reduce((s, a) => s + num(a.p), 0);
 
@@ -83,10 +87,18 @@ export function totals(state, settings) {
   const subtotal = round2(lines.reduce((s, l) => s + l.q * unitPrice(l), 0));
   const count = lines.reduce((s, l) => s + l.q, 0);
   let charges = 0;
+  let minApplied = false;
   if (lines.length && type !== 'D') {
-    charges += num(settings.parcel_charge);
-    charges += lines.reduce((s, l) => s + l.q * num(l.pe), 0);
-    if (type === 'H') charges += num(settings.delivery_charge);
+    // Parcel and Delivery: each item's charge for every unit (₹10, Paanai ₹50…).
+    charges = lines.reduce((s, l) => s + l.q * lineFee(l), 0);
+    // Delivery has a minimum for the whole order (₹50 by default).
+    const min = type === 'H' ? num(settings.delivery_min ?? 50) : 0;
+    if (charges < min) {
+      charges = min;
+      minApplied = true;
+    }
+    // Optional fixed amount per order from Settings (usually 0).
+    charges += num(type === 'P' ? settings.parcel_charge : settings.delivery_charge);
   }
   let disc = 0;
   if (discount && num(discount.value) > 0) {
@@ -99,7 +111,7 @@ export function totals(state, settings) {
   const tax = rate > 0 ? round2(((subtotal - disc + charges) * rate) / 100) : 0;
   const raw = subtotal - disc + charges + tax;
   const total = Math.max(0, Math.round(raw));
-  return { subtotal, count, charges: round2(charges), discount: round2(disc), tax, total, roundOff: round2(total - raw) };
+  return { subtotal, count, charges: round2(charges), minApplied, discount: round2(disc), tax, total, roundOff: round2(total - raw) };
 }
 
 // ---- Held orders (park a table's order, start another) ----
