@@ -2,7 +2,7 @@
 const CACHE = 'dnd-__VERSION__';
 const PRECACHE = [
   '/',
-  '/logo.jpg',
+  '/logo.png',
   '/manifest.webmanifest',
   '/favicon.ico',
   '/icons/favicon.png',

@@ -24,8 +24,8 @@ The whole app is about 31 KB of gzipped JavaScript. It talks to Supabase with pl
 ## 1. Set up Supabase (about 5 minutes)
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. **SQL Editor → New query**: paste all of [`supabase/setup.sql`](supabase/setup.sql) and click **Run**. This creates the tables, security rules and reports, and loads all 97 menu items in one go.
-3. (Later, if needed) [`schema.sql`](supabase/schema.sql) re-applies only the structure without touching your menu; [`seed_menu.sql`](supabase/seed_menu.sql) resets the menu to the printed cards.
+2. **SQL Editor → New query**: paste all of [`supabase/setup.sql`](supabase/setup.sql) and click **Run**. This creates the tables, security rules and reports. The menu starts empty: sign in as admin and add categories and items under **Menu**.
+3. (Later, if needed) [`schema.sql`](supabase/schema.sql) re-applies only the structure without touching your menu.
 4. **Authentication → Sign In / Providers → Email**: turn **off** "Allow new users to sign up". This way only people you create can sign in.
 5. **Authentication → Users → Add user → Create new user**: add the owner's email and a password. Tick "Auto confirm user".
 6. **Project Settings → API** (or the **Connect** button): copy the **Project URL** and the **anon / publishable key**.
@@ -42,7 +42,7 @@ The whole app is about 31 KB of gzipped JavaScript. It talks to Supabase with pl
 ## 2. Deploy on Vercel
 
 1. Push this repo to GitHub, then go to **Vercel → Add New → Project** and import it. Vercel detects Vite.
-2. The Supabase URL and anon key are already in the committed [`.env`](.env), so no environment variables are needed. To point a deployment at a different project, add these under **Environment Variables**; they override `.env`:
+2. Add your Supabase project's URL and anon key under **Environment Variables**:
 
    | Name | Value |
    |---|---|
@@ -51,7 +51,7 @@ The whole app is about 31 KB of gzipped JavaScript. It talks to Supabase with pl
 
 3. Click **Deploy**. If you change these values later, redeploy, because they are built into the app.
 
-To run it locally (uses the project in `.env`; put overrides in `.env.local`):
+To run it locally, copy [`.env.example`](.env.example) to `.env.local` and fill in your Supabase URL and anon key, then:
 
 ```bash
 npm install
@@ -69,7 +69,7 @@ Open **Settings → This device** on each phone, tablet or laptop:
 - **Paper width**: 58 mm (2 inch) or 80 mm (3 inch).
 - Tap **Print a test bill** to check alignment.
 
-To install it like an app (PWA) with the Mayura logo as its icon:
+To install it like an app (PWA) with its own icon:
 
 - **Android / Chrome**: open the site, then menu → **Install app** (or **Add to Home screen**).
 - **iPhone / iPad**: open it in Safari, tap **Share → Add to Home Screen**.
@@ -113,7 +113,6 @@ select cron.schedule('dnd-maintain', '30 21 * * *', 'select public.maintain_core
 
 ```
 supabase/schema.sql      tables, row-level security, roles, reports, pruning
-supabase/seed_menu.sql   the full menu from the menu cards
 src/lib/api.js           tiny Supabase client (auth + REST)
 src/lib/bills.js         bill numbering, offline outbox, sync
 src/lib/cart.js          order maths: add-ons, parcel / delivery charges, discount, tax, round-off

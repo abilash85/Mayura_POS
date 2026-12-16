@@ -22,7 +22,7 @@ export function Login() {
   return (
     <div class="auth">
       <div class="auth-brand">
-        <img src="/logo.jpg" alt="Mayura" width="220" height="220" />
+        <img src="/logo.png" alt="" width="220" height="220" />
       </div>
       <form class="auth-form" onSubmit={submit}>
         <p class="eyebrow">Counter sign-in</p>
@@ -62,7 +62,7 @@ export function Pending({ email, onRetry }) {
   return (
     <div class="auth">
       <div class="auth-brand">
-        <img src="/logo.jpg" alt="" width="160" height="160" />
+        <img src="/logo.png" alt="" width="160" height="160" />
       </div>
       <div class="auth-form">
         <p class="eyebrow">Almost there</p>

@@ -2,7 +2,7 @@
 --  Mayura POS — Supabase schema
 --  Run this once in Supabase → SQL Editor → New query → Run.
 --  Safe to re-run: it only creates what is missing and replaces functions.
---  The menu seed (supabase/seed_menu.sql) is a separate file.
+--  The menu starts empty: add categories and items in the app under Menu.
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -113,7 +113,7 @@ alter table public.settings add column if not exists bills_reset_at timestamptz;
 
 insert into public.settings (id, data) values (1, jsonb_build_object(
   'name',            'Mayura',
-  'tagline',         'Good Food · Happy Mood',
+  'tagline',         '',
   'address',         'Hosur',
   'phone',           '9585739949',
   'gstin',           '',

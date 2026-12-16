@@ -263,7 +263,7 @@ function ItemForm({ item, categories, onClose }) {
         </div>
 
         <div class="form-row">
-          <Field label="Parcel / delivery charge (₹ per item)" hint="Added for each one sold on Parcel and Delivery orders. Usually ₹10; Paanai ₹50; 0 for none.">
+          <Field label="Parcel / delivery charge (₹ per item)" hint="Added for each one sold on Parcel and Delivery orders. For example ₹10; 0 for none.">
             <input
               inputMode="decimal"
               value={f.delivery_fee}
