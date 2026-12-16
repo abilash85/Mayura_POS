@@ -140,6 +140,7 @@ export function createBill(cartState, t, payMode, extra = {}) {
     order_type: cartState.type,
     items: cartState.lines.map((l) => {
       const row = { i: l.i, c: l.c, n: lineName(l), q: l.q, p: unitPrice(l) };
+      if (l.variant) row.v = l.variant; // size, so stock uses the right recipe
       if (l.addons.length) row.a = l.addons.map((a) => a.n).join(', ');
       return row;
     }),

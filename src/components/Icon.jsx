@@ -27,6 +27,10 @@ const P = {
   cart: 'M3 4h2l2.4 11h10.2L20 8H6.2M9 20a1 1 0 1 0 0-.1M17 20a1 1 0 1 0 0-.1',
   tag: 'M3 12V4h8l10 10-8 8L3 12zM7.5 7.5h.01',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  box: 'M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8',
+  wallet: 'M4 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a3 3 0 0 1 3-3h11M16 13h.01',
+  trend: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  alert: 'M12 3l10 18H2L12 3zM12 10v5M12 18h.01',
 };
 
 export function Icon({ name, size = 20, stroke = 1.8, class: cls = '' }) {

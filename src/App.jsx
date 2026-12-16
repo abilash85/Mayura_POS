@@ -11,11 +11,18 @@ import { Bills } from './screens/Bills.jsx';
 import { Reports } from './screens/Reports.jsx';
 import { Menu } from './screens/Menu.jsx';
 import { Settings } from './screens/Settings.jsx';
+import { Stock } from './screens/Stock.jsx';
+import { Expenses } from './screens/Expenses.jsx';
+import { Profit } from './screens/Profit.jsx';
+import { stock, loadStock, lowCount } from './lib/stock.js';
 
 const NAV = [
   { id: 'pos', label: 'Billing', icon: 'bill' },
   { id: 'bills', label: 'Bills', icon: 'list' },
   { id: 'reports', label: 'Reports', icon: 'chart', admin: true },
+  { id: 'profit', label: 'Profit', icon: 'trend', admin: true },
+  { id: 'stock', label: 'Stock', icon: 'box' },
+  { id: 'expenses', label: 'Expenses', icon: 'wallet' },
   { id: 'menu', label: 'Menu', icon: 'menu' },
   { id: 'settings', label: 'Settings', icon: 'gear' },
 ];
@@ -30,6 +37,7 @@ async function start() {
   applyBillsReset();
   syncCounters().catch(() => {});
   dailyMaintenance();
+  loadStock().catch(() => {}); // for the low-stock count in the menu
 }
 
 // When the app comes back to the foreground, pick up menu changes made on
@@ -42,6 +50,7 @@ document.addEventListener('visibilitychange', () => {
   refreshAll().then(() => {
     applyBillsReset();
     syncCounters().catch(() => {});
+    loadStock().catch(() => {});
   });
 });
 
@@ -110,6 +119,9 @@ export function App() {
         {current === 'reports' && <Reports />}
         {current === 'menu' && <Menu />}
         {current === 'settings' && <Settings />}
+        {current === 'stock' && <Stock />}
+        {current === 'expenses' && <Expenses />}
+        {current === 'profit' && <Profit />}
       </main>
       {t && (
         <div class={`toast toast-${t.kind}`} role="status" key={t.id}>
@@ -152,6 +164,7 @@ function SyncBadge({ compact }) {
 function Rail({ nav, current }) {
   const [open, setOpen] = useState(false);
   const user = useStore(app, (s) => s.user);
+  const low = useStore(stock, (s) => lowCount(s.items));
   useEffect(installBack, []); // the rail only exists once signed in
   useBackLayer(open, () => setOpen(false));
   const label = nav.find((n) => n.id === current)?.label;
@@ -186,6 +199,7 @@ function Rail({ nav, current }) {
             >
               <Icon name={n.icon} size={22} />
               <span>{n.label}</span>
+              {n.id === 'stock' && low > 0 && <em class="rail-badge" title={`${low} stock item(s) low or out`}>{low}</em>}
             </button>
           ))}
           <div class="rail-spacer" />

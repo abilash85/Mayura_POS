@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { app, isAdmin, loadMenu, toast } from '../lib/app.js';
 import { useStore } from '../lib/store.js';
 import { rest, rpc, errorText } from '../lib/api.js';
 import { save } from '../lib/local.js';
 import { money, num } from '../lib/format.js';
 import { deliveryFee } from '../lib/cart.js';
+import { stock, loadStock, recipeFor, recipeCost } from '../lib/stock.js';
 import { Icon, Diet } from '../components/Icon.jsx';
 import { Modal, Field, Toggle, Segmented, Empty } from '../components/ui.jsx';
 
@@ -28,6 +29,9 @@ export function Menu() {
   const [q, setQ] = useState('');
   const [editItem, setEditItem] = useState(null);
   const [editCat, setEditCat] = useState(null);
+  useEffect(() => {
+    if (admin) loadStock().catch(() => {});
+  }, [admin]);
 
   const activeCat = categories.some((c) => c.id === cat) ? cat : categories[0]?.id;
   const current = categories.find((c) => c.id === activeCat);
@@ -155,6 +159,9 @@ function ItemForm({ item, categories, onClose }) {
   const [busy, setBusy] = useState(false);
   const set = (patch) => setF({ ...f, ...patch });
   const hasVariants = f.variants.length > 0;
+  const { items: stockItems, recipes } = useStore(stock);
+  const [recipe, setRecipe] = useState(() => recipeFor(recipes, item.id).map((r) => ({ v: r.variant, s: r.stock_id, q: String(r.qty) })));
+  const recipeChanged = JSON.stringify(recipe) !== JSON.stringify(recipeFor(recipes, item.id).map((r) => ({ v: r.variant, s: r.stock_id, q: String(r.qty) })));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -164,7 +171,7 @@ function ItemForm({ item, categories, onClose }) {
     if (!f.name.trim()) return toast('Give the item a name', 'error');
     setBusy(true);
     try {
-      await rpc('save_item', {
+      const saved = await rpc('save_item', {
         p: {
           id: f.id ?? null,
           category_id: Number(f.category_id),
@@ -177,6 +184,14 @@ function ItemForm({ item, categories, onClose }) {
           sort: num(f.sort),
         },
       });
+      if (recipeChanged) {
+        const sizes = new Set(['', ...variants.map((v) => v.n)]);
+        await rpc('save_recipe', {
+          p_item: saved.id,
+          p_lines: recipe.filter((r) => r.s && num(r.q) > 0 && sizes.has(r.v)).map((r) => ({ v: r.v, s: Number(r.s), q: num(r.q) })),
+        });
+        await loadStock();
+      }
       await loadMenu();
       toast(f.id ? 'Item updated' : 'Item added');
       onClose();
@@ -262,6 +277,8 @@ function ItemForm({ item, categories, onClose }) {
           ))}
         </div>
 
+        <Ingredients f={f} recipe={recipe} setRecipe={setRecipe} stockItems={stockItems} />
+
         <div class="form-row">
           <Field label="Parcel / delivery charge (₹ per item)" hint="Added for each one sold on Parcel and Delivery orders. For example ₹10; 0 for none.">
             <input
@@ -294,6 +311,80 @@ function ItemForm({ item, categories, onClose }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** What one sale of this item takes out of stock, with its cost and margin. */
+function Ingredients({ f, recipe, setRecipe, stockItems }) {
+  const sizes = f.variants.map((v) => v.n.trim()).filter(Boolean);
+  const byId = new Map(stockItems.map((s) => [s.id, s]));
+  const upd = (i, patch) => setRecipe(recipe.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const rows = recipe.map((r) => ({ variant: r.v, stock_id: Number(r.s), qty: num(r.q) })).filter((r) => r.stock_id && r.qty > 0);
+  const prices = sizes.length ? f.variants.filter((v) => v.n.trim()).map((v) => ({ n: v.n.trim(), p: num(v.p) })) : [{ n: '', p: num(f.price) }];
+  return (
+    <div class="variants">
+      <div class="variants-head">
+        <span class="field-label">Ingredients (for stock)</span>
+        {stockItems.length > 0 && (
+          <button type="button" class="link" onClick={() => setRecipe([...recipe, { v: '', s: '', q: '' }])}>
+            + Add
+          </button>
+        )}
+      </div>
+      {!stockItems.length ? (
+        <p class="field-hint">Add stock items under Stock first. Then list here what one of this item uses, and every bill takes it out of stock.</p>
+      ) : (
+        <p class="field-hint">How much one of this item uses. Every bill takes this out of stock.{sizes.length ? ' "All sizes" counts for every size; a size\'s own lines are added on top.' : ''}</p>
+      )}
+      {recipe.map((r, i) => {
+        const s = byId.get(Number(r.s));
+        return (
+          <div class={`variant-row recipe-row ${sizes.length ? 'with-size' : ''}`} key={i}>
+            {sizes.length > 0 && (
+              <select value={r.v} onChange={(e) => upd(i, { v: e.currentTarget.value })} aria-label="Size">
+                <option value="">All sizes</option>
+                {sizes.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select value={r.s} onChange={(e) => upd(i, { s: e.currentTarget.value })} aria-label="Stock item">
+              <option value="">Pick stock item</option>
+              {stockItems.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <span class="qty-unit">
+              <input placeholder="Qty" inputMode="decimal" value={r.q} onInput={(e) => upd(i, { q: e.currentTarget.value.replace(/[^\d.]/g, '') })} />
+              <em>{s?.unit || ''}</em>
+            </span>
+            <button type="button" class="icon-btn" aria-label="Remove" onClick={() => setRecipe(recipe.filter((_, j) => j !== i))}>
+              <Icon name="x" size={16} />
+            </button>
+          </div>
+        );
+      })}
+      {rows.length > 0 && (
+        <ul class="recipe-cost">
+          {prices.map((pr) => {
+            const cost = recipeCost(rows, pr.n, stockItems) || 0;
+            const keep = pr.p - cost;
+            const m = pr.p ? Math.round((keep / pr.p) * 100) : 0;
+            return (
+              <li key={pr.n}>
+                {pr.n && <b>{pr.n}: </b>}
+                costs {money(cost)} to make · you keep <b class={keep < 0 ? 'txt-out' : ''}>{money(keep)}</b>
+                {pr.p > 0 && <span class={m < 50 ? 'txt-low' : 'muted'}> ({m}%)</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -2,44 +2,10 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { rpc, errorText } from '../lib/api.js';
 import { toast } from '../lib/app.js';
 import { money, num, dayKey, addDays, shortDay, date } from '../lib/format.js';
+import { presetRange, monthName, nextMonth, PRESETS } from '../lib/range.js';
+import { Split, Bars } from '../components/charts.jsx';
 import { Icon } from '../components/Icon.jsx';
 import { Segmented, Empty } from '../components/ui.jsx';
-
-// Earliest date "All time" asks for. Daily totals are kept forever, so this
-// simply means "from the very first sale".
-const BEGINNING = '2020-01-01';
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const monthName = (ym, withYear) => {
-  const [y, m] = ym.split('-').map(Number);
-  return withYear ? `${MONTHS[m - 1]} ${y}` : MONTHS[m - 1];
-};
-const nextMonth = (ym) => {
-  const [y, m] = ym.split('-').map(Number);
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-};
-
-function presetRange(p) {
-  const today = dayKey();
-  const d = new Date();
-  switch (p) {
-    case 'yesterday':
-      return [addDays(today, -1), addDays(today, -1)];
-    case '7d':
-      return [addDays(today, -6), today];
-    case 'month':
-      return [dayKey(new Date(d.getFullYear(), d.getMonth(), 1)), today];
-    case 'lastmonth':
-      return [dayKey(new Date(d.getFullYear(), d.getMonth() - 1, 1)), dayKey(new Date(d.getFullYear(), d.getMonth(), 0))];
-    case 'year':
-      return [dayKey(new Date(d.getFullYear(), 0, 1)), today];
-    case 'lastyear':
-      return [dayKey(new Date(d.getFullYear() - 1, 0, 1)), dayKey(new Date(d.getFullYear() - 1, 11, 31))];
-    case 'all':
-      return [BEGINNING, today];
-    default:
-      return [today, today];
-  }
-}
 
 const hourLabel = (h) => `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`;
 
@@ -173,17 +139,7 @@ export function Reports() {
           class="seg-scroll"
           value={preset}
           onChange={pick}
-          options={[
-            ['today', 'Today'],
-            ['yesterday', 'Yesterday'],
-            ['7d', '7 days'],
-            ['month', 'This month'],
-            ['lastmonth', 'Last month'],
-            ['year', 'This year'],
-            ['lastyear', 'Last year'],
-            ['all', 'All time'],
-            ['custom', 'Custom'],
-          ]}
+          options={PRESETS}
         />
         {preset === 'custom' && (
           <div class="range">
@@ -322,60 +278,6 @@ export function Reports() {
           </section>
         </div>
       )}
-    </div>
-  );
-}
-
-/** Labelled horizontal bars — one hue, value and share written out. */
-function Split({ rows, total, format }) {
-  return (
-    <ul class="split">
-      {rows.map(([label, v]) => {
-        const pct = total ? (v / total) * 100 : 0;
-        return (
-          <li key={label}>
-            <span class="split-label">{label}</span>
-            <span class="split-track">
-              <i style={{ width: `${Math.max(pct, v ? 1 : 0)}%` }} />
-            </span>
-            <span class="split-val">
-              {format(v)} <em>{Math.round(pct)}%</em>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** Single-series column chart with a hover/tap readout. */
-function Bars({ data }) {
-  const [hover, setHover] = useState(null);
-  const max = Math.max(...data.map((d) => d.value), 1);
-  const peak = data.reduce((a, b) => (b.value > a.value ? b : a), data[0]);
-  const shown = hover ?? peak;
-  const every = Math.ceil(data.length / 12);
-  return (
-    <div class="bars-wrap">
-      <p class="bars-readout">
-        <b>{shown.label}</b> {money(shown.value)} <span class="muted">· {shown.sub}</span>
-        {hover == null && <span class="muted"> · busiest</span>}
-      </p>
-      <div class="bars" onMouseLeave={() => setHover(null)}>
-        {data.map((d, i) => (
-          <button
-            key={d.key}
-            class={`bar ${hover?.key === d.key ? 'on' : ''}`}
-            onMouseEnter={() => setHover(d)}
-            onFocus={() => setHover(d)}
-            onClick={() => setHover(d)}
-            aria-label={`${d.label}: ${money(d.value)}, ${d.sub}`}
-          >
-            <i style={{ height: `${(d.value / max) * 100}%` }} />
-            <span>{i % every === 0 ? d.label : ''}</span>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
