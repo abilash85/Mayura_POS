@@ -124,7 +124,7 @@ function ShopSettings() {
       </Section>
       <Section title="Charges & payments" desc="Applied automatically on the billing screen.">
         <div class="form-grid">
-          <Field label="Extra per parcel order (₹)" hint="Parcel and Delivery orders already add each item's own charge (₹10, Paanai ₹50; set per item under Menu). This is an optional fixed amount on top. Usually 0.">
+          <Field label="Extra per parcel order (₹)" hint="Parcel and Delivery orders already add each item's own charge (set per item under Menu). This is an optional fixed amount on top. Usually 0.">
             <input inputMode="decimal" value={f.parcel_charge} onInput={setNum('parcel_charge')} />
           </Field>
           <Field label="Minimum delivery charge (₹)" hint="Delivery orders are charged at least this much in total, even if the per-item charges add up to less. 0 for no minimum.">

@@ -1,7 +1,7 @@
 node_modules
 dist
-# .env is committed: it holds only the public Supabase URL and anon key.
-# Put anything private or machine-specific in .env.local instead.
+# Supabase settings live in .env / .env.local (copy .env.example) or in Vercel.
+.env
 *.local
 .vercel
 .DS_Store

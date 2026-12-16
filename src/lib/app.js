@@ -4,7 +4,7 @@ import { rest, rpc, getSession, onSession, ApiError } from './api.js';
 
 export const DEFAULT_SETTINGS = {
   name: "Mayura",
-  tagline: 'Good Food · Happy Mood',
+  tagline: '',
   address: 'Hosur',
   phone: '9585739949',
   gstin: '',

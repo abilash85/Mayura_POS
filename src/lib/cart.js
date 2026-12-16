@@ -89,7 +89,7 @@ export function totals(state, settings) {
   let charges = 0;
   let minApplied = false;
   if (lines.length && type !== 'D') {
-    // Parcel and Delivery: each item's charge for every unit (₹10, Paanai ₹50…).
+    // Parcel and Delivery: each item's charge for every unit (for example ₹10).
     charges = lines.reduce((s, l) => s + l.q * lineFee(l), 0);
     // Delivery has a minimum for the whole order (₹50 by default).
     const min = type === 'H' ? num(settings.delivery_min ?? 50) : 0;

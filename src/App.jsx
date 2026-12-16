@@ -77,7 +77,7 @@ export function App() {
   if (!user) {
     return (
       <div class="splash">
-        <img src="/logo.jpg" alt="" width="120" height="120" />
+        <img src="/logo.png" alt="" width="120" height="120" />
         {bootError ? (
           <>
             <p class="splash-error">{bootError}</p>
@@ -161,14 +161,14 @@ function Rail({ nav, current }) {
         <button class="icon-btn" onClick={() => setOpen(true)} aria-label="Open menu">
           <Icon name="hamburger" size={22} />
         </button>
-        <img src="/logo.jpg" alt="" class="topbar-logo" width="30" height="30" />
+        <img src="/logo.png" alt="" class="topbar-logo" width="30" height="30" />
         <strong class="topbar-title">{label}</strong>
         <SyncBadge compact />
       </header>
       <nav class={`rail ${open ? 'open' : ''}`} onClick={() => setOpen(false)}>
         <div class="rail-inner" onClick={(e) => e.stopPropagation()}>
           <div class="rail-brand">
-            <img src="/logo.jpg" alt="Mayura" width="44" height="44" />
+            <img src="/logo.png" alt="" width="44" height="44" />
             <div class="rail-brand-text">
               <strong>Mayura</strong>
               <span>{user?.email}</span>
