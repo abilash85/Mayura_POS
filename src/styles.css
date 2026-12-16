@@ -3219,3 +3219,402 @@ button.tile:active:not(:disabled) {
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------- stock, expenses, profit */
+.rail-badge {
+  position: absolute;
+  top: 4px;
+  right: 10px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font: 700 11px/18px var(--cond, inherit);
+  font-style: normal;
+  text-align: center;
+}
+
+.txt-out {
+  color: var(--red);
+}
+
+.txt-low {
+  color: var(--egg);
+}
+
+.txt-good {
+  color: var(--green);
+}
+
+.small {
+  font-size: 13px;
+}
+
+.kpi-warn strong {
+  color: var(--egg);
+}
+
+.kpi-loss strong {
+  color: var(--red);
+}
+
+.stock-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.stock-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--s1);
+}
+
+.stock-list li:last-child {
+  border-bottom: 0;
+}
+
+.stock-list li.is-low {
+  box-shadow: inset 3px 0 0 var(--egg);
+}
+
+.stock-list li.is-out {
+  box-shadow: inset 3px 0 0 var(--red);
+}
+
+.stock-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.stock-main strong {
+  font-size: 15.5px;
+}
+
+.stock-main .muted {
+  font-size: 13px;
+}
+
+.stock-qty {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text2);
+}
+
+.stock-qty b {
+  font: 700 22px/1 var(--cond);
+  color: var(--text);
+}
+
+.stock-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.stock-badge {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: 3px;
+}
+
+.stock-badge-low {
+  background: rgba(229, 139, 43, 0.16);
+  color: var(--egg);
+}
+
+.stock-badge-out {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.stock-sheet .form {
+  margin-top: 14px;
+}
+
+.stock-now {
+  display: flex;
+  align-items: flex-end;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+
+.stock-now > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stock-now strong {
+  font: 700 28px/1 var(--cond);
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-now .btn {
+  margin-left: auto;
+}
+
+.sheet-h {
+  margin: 22px 0 8px;
+}
+
+.moves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.moves li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.moves li:last-child {
+  border-bottom: 0;
+}
+
+.move-kind {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kind-P {
+  color: var(--green);
+}
+
+.kind-W {
+  color: var(--red);
+}
+
+.kind-A {
+  color: var(--gold-text);
+}
+
+.move-main {
+  font-variant-numeric: tabular-nums;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.chips .chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.chip-input {
+  width: 110px;
+  height: 32px !important;
+  border-radius: 16px !important;
+  padding: 0 12px !important;
+  font-size: 13.5px;
+}
+
+.input-big {
+  font: 700 26px/1 var(--cond) !important;
+  height: 52px !important;
+}
+
+.month-label {
+  min-width: 96px;
+  text-align: center;
+  font-size: 16px;
+}
+
+.exp-day + .exp-day {
+  margin-top: 16px;
+}
+
+.exp-day h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.exp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.exp-list button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  color: inherit;
+}
+
+.exp-list button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.exp-list button:not(:disabled):hover {
+  background: var(--s2);
+}
+
+.exp-list li:last-child button {
+  border-bottom: 0;
+}
+
+.exp-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exp-main .muted {
+  font-size: 13px;
+}
+
+.exp-list b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pl td {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.pl-total td {
+  font-weight: 700;
+  font-size: 17px;
+  border-top: 2px solid var(--line2);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.calc {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  align-items: end;
+}
+
+.calc-out {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.calc-out strong {
+  font: 700 26px/1 var(--cond);
+  color: var(--gold-text);
+}
+
+.calc-out .muted {
+  font-size: 13px;
+}
+
+.recipe-row.with-size {
+  grid-template-columns: 110px minmax(0, 1fr) 120px 38px;
+}
+
+.recipe-row {
+  grid-template-columns: minmax(0, 1fr) 120px 38px;
+}
+
+.qty-unit {
+  position: relative;
+  display: block;
+}
+
+.qty-unit input {
+  width: 100%;
+  padding-right: 40px;
+}
+
+.qty-unit em {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-style: normal;
+  font-size: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.recipe-cost {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--s2);
+  font-size: 13.5px;
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 760px) {
+  .stock-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .stock-btns {
+    grid-column: 1 / -1;
+  }
+
+  .stock-btns .btn {
+    flex: 1;
+  }
+
+  .calc {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .recipe-row.with-size {
+    grid-template-columns: minmax(0, 1fr) 100px 38px;
+  }
+
+  .recipe-row.with-size select:first-child {
+    grid-column: 1 / -1;
+  }
+}

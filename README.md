@@ -8,16 +8,19 @@ Billing counter app for **Mayura, Hosur**. It runs in the browser on a laptop, t
 - **Token numbers** on every bill for the self-service counter.
 - **Print**: browser print for USB/Wi-Fi printers, or **RawBT** for Bluetooth thermal printers on Android. 58 mm and 80 mm paper.
 - **WhatsApp bill** through click-to-chat (`wa.me`). No API key, no cost.
-- **Parcel & delivery charges**: on Parcel and Delivery orders every item adds its own charge for each one sold: ₹10 by default, ₹50 for Paanai Chicken. Set it per item in **Menu → edit item → Parcel / delivery charge**; new items start with their category's usual amount. Delivery orders are charged at least **₹50** in total (change it in Settings → Minimum delivery charge). Settings also has an optional fixed extra per parcel or delivery order (0 by default).
+- **Parcel & delivery charges**: on Parcel and Delivery orders every item adds its own charge for each one sold: ₹10 by default. Set it per item in **Menu → edit item → Parcel / delivery charge**; new items start with their category's usual amount. Delivery orders are charged at least **₹50** in total (change it in Settings → Minimum delivery charge). Settings also has an optional fixed extra per parcel or delivery order (0 by default).
 - **Cash change calculator**, and a **UPI QR** with the amount already filled in.
 - **Hold orders**, discounts in ₹ or %, optional tax.
 - **Bills history**: reprint, resend on WhatsApp, cancel (admin only).
 - **Reports**: sales, payment split, busy hours, item and category sales, CSV export.
 - **Menu editor**: cashiers can mark items sold out; admins edit prices.
+- **Stock**: what you buy (chicken, buns, oil, packaging), with low-stock alerts. Record purchases, use, wastage and shelf counts. Give a menu item its ingredients and every bill takes them out of stock by itself; cancelling a bill puts them back.
+- **Expenses**: rent, gas, salaries, vegetables and so on, by category and month. Stock purchases are added for you. Cashiers can add expenses; only admins change or delete them.
+- **Profit** (admin): sales minus expenses for any period, where the money went, food cost, what each menu item costs to make and earns, and a price calculator.
 - **Works offline.** Bills are saved on the device first and upload when the connection comes back.
 - **Small database.** Bills are stored as compact rows with no images. Old bills are folded into daily totals.
 
-The whole app is about 31 KB of gzipped JavaScript. It talks to Supabase with plain `fetch` and does not use the Supabase SDK.
+The whole app is about 52 KB of gzipped JavaScript. It talks to Supabase with plain `fetch` and does not use the Supabase SDK.
 
 ---
 
@@ -93,12 +96,23 @@ It opens full screen without browser bars and keeps working offline.
 
 The status dot in the sidebar (or top bar on phones) shows **Synced**, **n uploading** or **Offline**. Bills made offline stay on the device and upload by themselves. If you sign out with bills still waiting, they are not lost; they upload after the next sign-in.
 
+## Stock, expenses and profit
+
+1. **Stock → Add stock item** for each thing you buy, in the unit you buy it (kg, pcs, L…), with how much you have now and the level to warn at.
+2. **Menu → edit an item → Ingredients**: how much one of that item uses, e.g. Chicken Burger = 0.12 kg chicken + 1 bun. Items with sizes can have lines for all sizes and lines for one size. The form shows what the item costs to make and what you keep.
+3. Bill as usual. Each bill takes its ingredients out of stock when it reaches the server; cancelling a bill puts them back. A Stock badge in the sidebar counts items that are low or out.
+4. When stock arrives, tap **Purchase**, enter the quantity and what you paid. The average cost per unit updates and the amount is saved under **Expenses → Purchases**. Use **Used**, **Wasted** and **Count** for everything else; an admin can undo any entry.
+5. Add other spending under **Expenses**. **Profit** then shows sales minus expenses for any period.
+
+Profit counts stock purchases when you buy, not when you use them, so a week with a big purchase looks worse than the next. The food cost figure on the Profit page shows the cost of what was actually sold, worked out from recipes.
+
 ## How storage stays small
 
 Supabase's free plan gives a 500 MB database. This app:
 
 - stores no images. The logo is part of the website, not the database.
 - stores each bill as one row of roughly 300–600 bytes: short keys, item names, no customer table.
+- keeps stock as one row per stock item per day of sales, plus one row for each purchase, use, wastage or count you record. Expenses are one row each.
 - runs `maintain()` once a day. Bills older than **7 days** (change this under Settings → Auto-delete bills after) are rolled into one `daily_sales` row and a few `daily_items` rows per day, then deleted. Those totals are never deleted, so **Reports → This year / Last year / All time** show month-by-month sales, items sold and payment splits for as far back as you have data.
 
 Even at 400 bills a day, the database stays at a few tens of MB. **Settings → Storage** shows current usage and has a **Compact now** button.
@@ -112,11 +126,12 @@ select cron.schedule('dnd-maintain', '30 21 * * *', 'select public.maintain_core
 ## Project layout
 
 ```
-supabase/schema.sql      tables, row-level security, roles, reports, pruning
+supabase/schema.sql      tables, row-level security, roles, reports, pruning, stock, expenses, profit
 src/lib/api.js           tiny Supabase client (auth + REST)
 src/lib/bills.js         bill numbering, offline outbox, sync
 src/lib/cart.js          order maths: add-ons, parcel / delivery charges, discount, tax, round-off
 src/lib/receipt.js       receipt as HTML, ESC/POS (RawBT) and WhatsApp text
-src/screens/*            Billing, Bills, Reports, Menu, Settings
+src/lib/stock.js         stock items, recipes and recipe cost
+src/screens/*            Billing, Bills, Reports, Profit, Stock, Expenses, Menu, Settings
 src/sw.template.js       offline service worker (generated into dist/sw.js)
 ```
