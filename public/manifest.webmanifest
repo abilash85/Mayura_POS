@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Dip'N'Dive POS",
-  "short_name": "Dip'N'Dive",
-  "description": "Billing counter for Dip'N'Dive, Hosur",
+  "name": "Mayura POS",
+  "short_name": "Mayura",
+  "description": "Billing counter for Mayura, Hosur",
   "lang": "en-IN",
   "start_url": "/",
   "scope": "/",

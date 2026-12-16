@@ -22,11 +22,11 @@ export function Login() {
   return (
     <div class="auth">
       <div class="auth-brand">
-        <img src="/logo.jpg" alt="Dip'N'Dive — Good Food, Happy Mood" width="220" height="220" />
+        <img src="/logo.jpg" alt="Mayura" width="220" height="220" />
       </div>
       <form class="auth-form" onSubmit={submit}>
         <p class="eyebrow">Counter sign-in</p>
-        <h1>Dip'N'Dive POS</h1>
+        <h1>Mayura POS</h1>
         <label class="field">
           <span class="field-label">Email</span>
           <input

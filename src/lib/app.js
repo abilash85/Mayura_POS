@@ -3,13 +3,13 @@ import { load, save } from './local.js';
 import { rest, rpc, getSession, onSession, ApiError } from './api.js';
 
 export const DEFAULT_SETTINGS = {
-  name: "Dip'N'Dive",
+  name: "Mayura",
   tagline: 'Good Food · Happy Mood',
   address: 'Hosur',
   phone: '9585739949',
   gstin: '',
   footer: 'Thank you! Visit again.',
-  instagram: '@dipndivehosur',
+  instagram: '',
   parcel_charge: 0,
   delivery_charge: 0,
   delivery_min: 50, // minimum delivery charge per Delivery order

@@ -1,4 +1,4 @@
--- Dip'N'Dive menu, transcribed from the printed menu cards.
+-- Mayura menu, transcribed from the printed menu cards.
 -- Run AFTER schema.sql. Running it again resets the menu to these items.
 
 begin;

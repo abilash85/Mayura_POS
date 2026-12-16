@@ -148,7 +148,7 @@ export function Reports() {
     const csv = rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(',')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = `dipndive-sales-${from}_to_${range[1]}.csv`;
+    a.download = `mayura-sales-${from}_to_${range[1]}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };

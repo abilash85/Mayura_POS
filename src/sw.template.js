@@ -1,4 +1,4 @@
-/* Dip'N'Dive POS service worker — generated at build time. */
+/* Mayura POS service worker — generated at build time. */
 const CACHE = 'dnd-__VERSION__';
 const PRECACHE = [
   '/',

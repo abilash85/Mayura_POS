@@ -1,6 +1,6 @@
-# Dip'N'Dive POS
+# Mayura POS
 
-Billing counter app for **Dip'N'Dive, Hosur**. It runs in the browser on a laptop, tablet or a cheap Android phone, can be installed to the home screen, and keeps billing when the internet drops.
+Billing counter app for **Mayura, Hosur**. It runs in the browser on a laptop, tablet or a cheap Android phone, can be installed to the home screen, and keeps billing when the internet drops.
 
 - **Fast billing.** Tap items or type to search. Steamed/Fried and Quarter/Half/Full sizes are one tap each. Add-ons like cheese slice are chips on the order line.
 - **One scrolling menu.** All categories in one list: the category bar follows you as you scroll, and tapping a category glides straight to it.
@@ -69,7 +69,7 @@ Open **Settings → This device** on each phone, tablet or laptop:
 - **Paper width**: 58 mm (2 inch) or 80 mm (3 inch).
 - Tap **Print a test bill** to check alignment.
 
-To install it like an app (PWA) with the Dip'N'Dive logo as its icon:
+To install it like an app (PWA) with the Mayura logo as its icon:
 
 - **Android / Chrome**: open the site, then menu → **Install app** (or **Add to Home screen**).
 - **iPhone / iPad**: open it in Safari, tap **Share → Add to Home Screen**.

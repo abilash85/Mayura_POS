@@ -168,9 +168,9 @@ function Rail({ nav, current }) {
       <nav class={`rail ${open ? 'open' : ''}`} onClick={() => setOpen(false)}>
         <div class="rail-inner" onClick={(e) => e.stopPropagation()}>
           <div class="rail-brand">
-            <img src="/logo.jpg" alt="Dip'N'Dive" width="44" height="44" />
+            <img src="/logo.jpg" alt="Mayura" width="44" height="44" />
             <div class="rail-brand-text">
-              <strong>Dip'N'Dive</strong>
+              <strong>Mayura</strong>
               <span>{user?.email}</span>
             </div>
           </div>

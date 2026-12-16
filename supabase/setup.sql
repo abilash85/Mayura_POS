@@ -2,7 +2,7 @@
 -- Generated from schema.sql and seed_menu.sql. Safe to run on a fresh project.
 
 -- =====================================================================
---  Dip'N'Dive POS — Supabase schema
+--  Mayura POS — Supabase schema
 --  Run this once in Supabase → SQL Editor → New query → Run.
 --  Safe to re-run: it only creates what is missing and replaces functions.
 --  The menu seed (supabase/seed_menu.sql) is a separate file.
@@ -115,13 +115,13 @@ create table if not exists public.settings (
 alter table public.settings add column if not exists bills_reset_at timestamptz;
 
 insert into public.settings (id, data) values (1, jsonb_build_object(
-  'name',            'Dip''N''Dive',
+  'name',            'Mayura',
   'tagline',         'Good Food · Happy Mood',
   'address',         'Hosur',
   'phone',           '9585739949',
   'gstin',           '',
   'footer',          'Thank you! Visit again.',
-  'instagram',       '@dipndivehosur',
+  'instagram',       '',
   'parcel_charge',   0,
   'delivery_charge', 0,
   'delivery_min',    50,
@@ -542,7 +542,7 @@ $cron$;
 revoke execute on function public.maintain_core() from public, anon, authenticated;
 
 
--- Dip'N'Dive menu, transcribed from the printed menu cards.
+-- Mayura menu, transcribed from the printed menu cards.
 -- Run AFTER schema.sql. Running it again resets the menu to these items.
 
 begin;
