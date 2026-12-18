@@ -6,7 +6,7 @@ export const DEFAULT_SETTINGS = {
   name: "Mayura",
   tagline: '',
   address: 'Hosur',
-  phone: '9585739949',
+  phone: '',
   gstin: '',
   footer: 'Thank you! Visit again.',
   instagram: '',

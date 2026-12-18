@@ -160,8 +160,11 @@ function ItemForm({ item, categories, onClose }) {
   const set = (patch) => setF({ ...f, ...patch });
   const hasVariants = f.variants.length > 0;
   const { items: stockItems, recipes } = useStore(stock);
-  const [recipe, setRecipe] = useState(() => recipeFor(recipes, item.id).map((r) => ({ v: r.variant, s: r.stock_id, q: String(r.qty) })));
-  const recipeChanged = JSON.stringify(recipe) !== JSON.stringify(recipeFor(recipes, item.id).map((r) => ({ v: r.variant, s: r.stock_id, q: String(r.qty) })));
+  // Compare with what the form opened with, so ingredients that arrive from the
+  // server after it opened are never wiped by a save that did not touch them.
+  const [recipe0] = useState(() => recipeFor(recipes, item.id).map((r) => ({ v: r.variant, s: r.stock_id, q: String(r.qty) })));
+  const [recipe, setRecipe] = useState(recipe0);
+  const recipeChanged = JSON.stringify(recipe) !== JSON.stringify(recipe0);
 
   const submit = async (e) => {
     e.preventDefault();
