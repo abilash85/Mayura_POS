@@ -19,7 +19,8 @@ export function Stock() {
   const [edit, setEdit] = useState(null);
 
   useEffect(() => {
-    loadStock().catch((e) => toast(errorText(e), 'error'));
+    // Offline, the saved copy is shown and the header says so; no error needed.
+    loadStock().catch((e) => !e.offline && toast(errorText(e), 'error'));
   }, []);
 
   const low = lowCount(items);
@@ -172,6 +173,7 @@ function StockSheet({ itemId, kind: firstKind, onClose, onEdit }) {
         amount: kind === 'P' ? num(f.amount) : 0,
         note: f.note,
         pay_mode: f.pay_mode,
+        day: dayKey(), // the device's date, like other expenses
         expense: f.expense,
       });
       putStockItem(row);
